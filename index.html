@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SYSTEM // DAILY QUEST & TASK TRACKER V2</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Rajdhani:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="bg-grid-overlay"></div>
+
+  <div class="app-wrapper">
+    <!-- Top System HUD Bar -->
+    <header class="top-header">
+      <div class="brand-area">
+        <div class="hud-tags">
+          <span class="brand-badge">SYSTEM // QUEST LOG V2.0</span>
+          <span id="rank-badge" class="rank-badge">E-RANK INITIATE</span>
+          <span id="streak-badge" class="streak-badge" title="Consecutive days with >= 50% completion">🔥 0 DAY STREAK</span>
+        </div>
+        <h1 class="site-title">DAILY TASK TRACKER</h1>
+        <p id="motivational-quote" class="quote-text">"Discipline is choosing between what you want now and what you want most."</p>
+      </div>
+
+      <div class="header-controls">
+        <!-- XP Level Box -->
+        <div class="xp-box" title="Complete tasks to earn +25 XP and rank up">
+          <div class="xp-header">
+            <span id="player-level">LVL 1</span>
+            <span id="xp-text">0 / 100 XP</span>
+          </div>
+          <div class="xp-track">
+            <div id="xp-fill" class="xp-fill" style="width: 0%;"></div>
+          </div>
+        </div>
+
+        <!-- Date Navigation -->
+        <div class="date-nav-group">
+          <button id="prev-day-btn" class="icon-btn" title="Previous Day" aria-label="Previous Day">&#9664;</button>
+          <input type="date" id="date-picker" class="date-input" aria-label="Select Date" />
+          <button id="next-day-btn" class="icon-btn" title="Next Day" aria-label="Next Day">&#9654;</button>
+          <button id="today-btn" class="btn btn-outline btn-sm">Today</button>
+        </div>
+
+        <!-- Sound & Theme Controls -->
+        <div class="utility-btns">
+          <button id="sound-toggle-btn" class="icon-btn" title="Toggle UI Sound Effects" aria-label="Toggle Sound">🔊</button>
+          <button id="theme-toggle-btn" class="btn btn-secondary btn-sm" title="Toggle Dark/Light Theme">
+            <span id="theme-icon">☀️</span> <span id="theme-label">Light</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Focus Pomodoro Banner (Active when focusing on a task) -->
+    <section id="focus-bar" class="focus-bar hidden">
+      <div class="focus-info">
+        <span class="focus-pulse"></span>
+        <div>
+          <span class="focus-label">ACTIVE FOCUS SESSION</span>
+          <div id="focus-task-name" class="focus-task-title">Task Name</div>
+        </div>
+      </div>
+      <div class="focus-timer-controls">
+        <span id="focus-timer-display" class="focus-clock">25:00</span>
+        <button id="focus-start-pause-btn" class="btn btn-primary btn-xs">Pause</button>
+        <button id="focus-reset-btn" class="btn btn-secondary btn-xs">Reset</button>
+        <button id="focus-close-btn" class="btn btn-ghost btn-xs" title="Close Timer">✕</button>
+      </div>
+    </section>
+
+    <!-- Dashboard Stats Overview -->
+    <section class="dashboard-overview">
+      <div class="active-date-bar">
+        <div>
+          <span class="active-label">ACTIVE LOG DATE</span>
+          <h2 id="display-date-full" class="display-date">Monday, December 7, 2026</h2>
+        </div>
+        <div class="date-bar-right">
+          <button id="save-routine-btn" class="btn btn-outline btn-xs" title="Save today's tasks as your reusable Daily Routine">
+            📌 Save as Routine
+          </button>
+          <button id="load-routine-btn" class="btn btn-secondary btn-xs" title="Load your saved Daily Routine tasks into this date">
+            ⚡ Load Routine
+          </button>
+          <span id="date-status-pill" class="status-pill today-pill">TODAY</span>
+        </div>
+      </div>
+
+      <!-- 4 Metric Cards -->
+      <div class="stats-grid">
+        <div class="stat-card">
+          <span class="stat-label">TOTAL QUESTS</span>
+          <span id="stat-total" class="stat-value">0</span>
+        </div>
+        <div class="stat-card stat-completed">
+          <span class="stat-label">CLEARED (DONE)</span>
+          <span id="stat-completed" class="stat-value">0</span>
+        </div>
+        <div class="stat-card stat-pending">
+          <span class="stat-label">REMAINING / FAILED</span>
+          <span id="stat-pending" class="stat-value">0</span>
+        </div>
+        <div class="stat-card stat-progress">
+          <span class="stat-label">DAILY SYNC RATE</span>
+          <span id="stat-percent" class="stat-value">0%</span>
+        </div>
+      </div>
+
+      <!-- Progress Bar -->
+      <div class="progress-container">
+        <div class="progress-header">
+          <span>DAILY COMPLETION PROGRESS</span>
+          <span id="progress-fraction">0 / 0 Quests Cleared</span>
+        </div>
+        <div class="progress-track">
+          <div id="progress-fill" class="progress-fill" style="width: 0%;"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main Two-Column Grid -->
+    <main class="main-grid">
+      <!-- Left Column: Task Input + Filter + Task List -->
+      <section class="tasks-section">
+        <!-- Add / Edit Task Form -->
+        <div class="card form-card">
+          <div class="card-header">
+            <h3 id="form-heading" class="card-title">NEW OBJECTIVE <span class="shortcut-hint">(Press '/' to focus)</span></h3>
+            <button id="cancel-edit-btn" class="btn btn-ghost btn-xs hidden" type="button">Cancel Edit (Esc)</button>
+          </div>
+          <form id="task-form" class="task-form" autocomplete="off">
+            <input type="hidden" id="edit-task-id" value="" />
+            <div class="form-row-main">
+              <input
+                type="text"
+                id="task-title"
+                class="input-field"
+                placeholder="Enter objective title..."
+                maxlength="120"
+                required
+              />
+              <button type="submit" id="submit-task-btn" class="btn btn-primary">+ Add Quest</button>
+            </div>
+            <div class="form-row-meta">
+              <select id="task-category" class="input-field select-field" aria-label="Category">
+                <option value="Study">📚 Study</option>
+                <option value="Fitness">💪 Fitness</option>
+                <option value="Personal">🎯 Personal</option>
+                <option value="Other">⚡ Other</option>
+              </select>
+
+              <select id="task-priority" class="input-field select-field" aria-label="Priority">
+                <option value="high">🔴 High Priority</option>
+                <option value="medium" selected>🟡 Medium</option>
+                <option value="low">🔵 Low</option>
+              </select>
+
+              <input
+                type="time"
+                id="task-time"
+                class="input-field time-field"
+                aria-label="Optional Time"
+                title="Optional Task Time"
+              />
+
+              <input
+                type="text"
+                id="task-desc"
+                class="input-field desc-field"
+                placeholder="Optional notes / target..."
+                maxlength="250"
+              />
+            </div>
+          </form>
+        </div>
+
+        <!-- Search, Filter & Bulk Actions -->
+        <div class="list-toolbar">
+          <div class="filter-tabs" role="tablist">
+            <button class="filter-btn active" data-filter="all">All</button>
+            <button class="filter-btn" data-filter="pending">⬜ Pending</button>
+            <button class="filter-btn" data-filter="completed">✅ Done</button>
+            <button class="filter-btn" data-filter="not_completed">❌ Failed</button>
+          </div>
+
+          <div class="toolbar-right">
+            <input type="search" id="search-input" class="search-input" placeholder="Search tasks..." aria-label="Search tasks" />
+            <button id="reset-status-btn" class="btn btn-secondary btn-xs" title="Reset all statuses to Pending">Reset</button>
+            <button id="clear-day-btn" class="btn btn-danger-outline btn-xs" title="Delete all tasks for this date">Clear Day</button>
+          </div>
+        </div>
+
+        <!-- Task List -->
+        <div id="task-list" class="task-list"></div>
+
+        <!-- Empty State -->
+        <div id="empty-state" class="empty-state hidden">
+          <div class="empty-icon">⚔️</div>
+          <h4>No Objectives Assigned For This Date</h4>
+          <p>Add a new quest above or click <strong>⚡ Load Routine</strong> to import your daily schedule.</p>
+        </div>
+      </section>
+
+      <!-- Right Column: Calendar, Category Breakdown, History & Backup -->
+      <aside class="sidebar-section">
+        <!-- Monthly Calendar -->
+        <div class="card calendar-card">
+          <div class="calendar-header">
+            <h3 class="card-title">QUEST CALENDAR</h3>
+            <div class="cal-nav">
+              <button id="cal-prev-month" class="icon-btn-sm" aria-label="Previous Month">&#9664;</button>
+              <span id="cal-month-label" class="cal-month-title">December 2026</span>
+              <button id="cal-next-month" class="icon-btn-sm" aria-label="Next Month">&#9654;</button>
+            </div>
+          </div>
+
+          <div class="calendar-weekdays">
+            <span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span>
+          </div>
+          <div id="calendar-days" class="calendar-grid"></div>
+
+          <div class="calendar-legend">
+            <span><i class="dot dot-high"></i> 80–100%</span>
+            <span><i class="dot dot-mid"></i> 40–79%</span>
+            <span><i class="dot dot-low"></i> 1–39%</span>
+          </div>
+        </div>
+
+        <!-- Category Distribution Card -->
+        <div class="card category-card">
+          <div class="card-header">
+            <h3 class="card-title">TODAY'S FOCUS SPLIT</h3>
+          </div>
+          <div id="category-breakdown" class="category-breakdown"></div>
+        </div>
+
+        <!-- Recent History Log -->
+        <div class="card history-card">
+          <div class="card-header">
+            <h3 class="card-title">HISTORY LOGS</h3>
+          </div>
+          <div id="history-list" class="history-list"></div>
+        </div>
+
+        <!-- JSON Backup & Restore -->
+        <div class="card backup-card">
+          <h3 class="card-title">SYSTEM BACKUP (JSON)</h3>
+          <p class="backup-note">Export all historical logs, routines, and XP stats to a JSON file or restore anytime.</p>
+          <div class="backup-actions">
+            <button id="export-json-btn" class="btn btn-secondary btn-sm">⬇ Export JSON</button>
+            <label for="import-json-input" class="btn btn-outline btn-sm file-label">⬆ Import JSON</label>
+            <input type="file" id="import-json-input" accept=".json,application/json" class="hidden" />
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="script.js"></script>
+</body>
+</html>
