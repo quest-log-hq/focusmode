@@ -7,7 +7,7 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>Musashi Tracker — Cloud Sync</title>
+  <title>MUSASHI TRACKER — Daily Quest System</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@600;700&family=Rajdhani:wght@600;700&display=swap" rel="stylesheet" />
@@ -15,180 +15,237 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
-  <!-- Auth Screen (Shown when not logged in) -->
-  <div id="auth-screen" class="auth-screen">
-    <div class="auth-card">
-      <div class="badges-row" style="justify-content:center;margin-bottom:8px;">
-        <span class="pill-badge rank">MUSASHI CLOUD</span>
-      </div>
-      <h1 class="app-title" style="text-align:center;margin-bottom:6px;">DAILY QUEST TRACKER</h1>
-      <p class="helper-text" style="text-align:center;">Sign in to sync your daily quests across laptop and phone.</p>
+  <div class="bg-grid-overlay"></div>
 
-      <div class="auth-tabs">
-        <button type="button" id="tab-login" class="auth-tab active">Sign In</button>
-        <button type="button" id="tab-signup" class="auth-tab">Create Account</button>
-      </div>
-
-      <form id="auth-form" class="drawer-form">
-        <input type="email" id="auth-email" class="m-input" placeholder="Email address" required autocomplete="email" />
-        <input type="password" id="auth-password" class="m-input" placeholder="Password (min 6 chars)" required minlength="6" autocomplete="current-password" />
-        <p id="auth-error" class="auth-error hidden"></p>
-        <button type="submit" id="auth-submit-btn" class="submit-fab-btn">Sign In</button>
-      </form>
-    </div>
-  </div>
-
-  <!-- Main App Shell (Shown when logged in) -->
-  <div id="app-shell" class="mobile-shell hidden">
-    <header class="mobile-header">
-      <div class="header-top-row">
-        <div>
+  <div class="app-shell">
+    <!-- Top System HUD Header -->
+    <header class="hud-header">
+      <div class="hud-top-row">
+        <div class="brand-block">
           <div class="badges-row">
+            <span class="pill-badge system">MUSASHI // SYSTEM</span>
             <span id="rank-badge" class="pill-badge rank">E-RANK</span>
-            <span id="streak-badge" class="pill-badge streak">🔥 0d</span>
-            <span id="sync-status-pill" class="pill-badge rank">☁️ LIVE</span>
+            <span id="streak-badge" class="pill-badge streak" title="Consecutive days with >= 50% completion">🔥 0d</span>
+            <span id="sync-status-pill" class="pill-badge sync">☁️ READY</span>
           </div>
-          <h1 class="app-title">DAILY QUESTS</h1>
+          <h1 class="app-title">DAILY TASK TRACKER</h1>
+          <p id="motivational-quote" class="quote-text">"The way of the sword is the way of life. Master today."</p>
         </div>
 
-        <div class="header-actions">
-          <button id="sound-toggle-btn" class="circle-btn" aria-label="Sound">🔊</button>
-          <button id="theme-toggle-btn" class="circle-btn" aria-label="Theme">☀️</button>
+        <div class="header-right">
+          <!-- XP Progress Module -->
+          <div class="xp-card" title="Earn +25 XP for every completed quest">
+            <div class="xp-meta">
+              <span id="player-level" class="lvl-tag">LVL 1</span>
+              <span id="xp-text" class="xp-val">0 / 100 XP</span>
+            </div>
+            <div class="xp-track">
+              <div id="xp-bar-fill" class="xp-fill" style="width: 0%;"></div>
+            </div>
+          </div>
+
+          <div class="utility-group">
+            <button id="sound-toggle-btn" class="icon-circle" title="Toggle Sound Effects" aria-label="Toggle Sound">🔊</button>
+            <button id="theme-toggle-btn" class="icon-circle" title="Toggle Dark/Light Theme" aria-label="Toggle Theme">☀️</button>
+          </div>
         </div>
       </div>
 
-      <div class="xp-strip">
-        <span id="player-level" class="lvl-tag">LVL 1</span>
-        <div class="xp-bar-bg">
-          <div id="xp-bar-fill" class="xp-bar-fill" style="width: 0%;"></div>
-        </div>
-        <span id="xp-text" class="xp-val">0/100</span>
-      </div>
-
-      <div class="date-strip">
-        <button id="prev-day-btn" class="date-arrow" aria-label="Previous Day">&#9664;</button>
+      <!-- Active Date Navigation Bar -->
+      <div class="date-bar">
+        <button id="prev-day-btn" class="nav-arrow" title="Previous Day" aria-label="Previous Day">&#9664;</button>
         <div class="date-center">
-          <input type="date" id="date-picker" class="native-date-input" aria-label="Pick Date" />
-          <span id="display-date-sub" class="date-sub">Monday, Dec 7 • TODAY</span>
+          <input type="date" id="date-picker" class="native-date-input" aria-label="Select Date" />
+          <span id="display-date-sub" class="date-sub">Monday, Dec 7, 2026 • TODAY</span>
         </div>
-        <button id="next-day-btn" class="date-arrow" aria-label="Next Day">&#9654;</button>
+        <button id="next-day-btn" class="nav-arrow" title="Next Day" aria-label="Next Day">&#9654;</button>
         <button id="today-btn" class="today-chip">Today</button>
       </div>
     </header>
 
-    <div id="focus-banner" class="focus-banner hidden">
+    <!-- Focus Pomodoro Banner (Visible when timer is active) -->
+    <section id="focus-banner" class="focus-banner hidden">
       <div class="focus-left">
         <span class="pulse-dot"></span>
-        <span id="focus-task-name" class="focus-title">Task</span>
+        <div>
+          <span class="focus-tag">FOCUS SESSION</span>
+          <div id="focus-task-name" class="focus-title">Objective</div>
+        </div>
       </div>
       <div class="focus-right">
         <span id="focus-clock" class="focus-clock">25:00</span>
-        <button id="focus-toggle-btn" class="mini-btn primary">Pause</button>
-        <button id="focus-close-btn" class="mini-btn">✕</button>
+        <button id="focus-toggle-btn" class="btn btn-primary btn-xs">Pause</button>
+        <button id="focus-reset-btn" class="btn btn-secondary btn-xs">Reset</button>
+        <button id="focus-close-btn" class="btn btn-ghost btn-xs" aria-label="Close Timer">✕</button>
       </div>
-    </div>
+    </section>
 
-    <main class="mobile-content">
-      <section id="view-quests" class="tab-view active">
-        <div class="summary-card">
-          <div class="summary-stats">
-            <div class="s-box">
-              <span class="s-num" id="stat-total">0</span>
-              <span class="s-lbl">Total</span>
+    <!-- Main Content Grid (2 Columns on Desktop, Tabbed Views on Mobile) -->
+    <main class="main-layout">
+      <!-- Primary Column: Dashboard Metrics + Quest Form + Quest List -->
+      <section id="view-quests" class="tab-view active primary-col">
+        <!-- Metrics & Progress Bar -->
+        <div class="card summary-card">
+          <div class="stats-grid">
+            <div class="stat-box">
+              <span class="stat-lbl">TOTAL</span>
+              <span id="stat-total" class="stat-num">0</span>
             </div>
-            <div class="s-box done">
-              <span class="s-num" id="stat-completed">0</span>
-              <span class="s-lbl">Done</span>
+            <div class="stat-box done">
+              <span class="stat-lbl">COMPLETED</span>
+              <span id="stat-completed" class="stat-num">0</span>
             </div>
-            <div class="s-box left">
-              <span class="s-num" id="stat-pending">0</span>
-              <span class="s-lbl">Left</span>
+            <div class="stat-box left">
+              <span class="stat-lbl">PENDING / X</span>
+              <span id="stat-pending" class="stat-num">0</span>
             </div>
-            <div class="s-box pct">
-              <span class="s-num" id="stat-percent">0%</span>
-              <span class="s-lbl">Sync</span>
+            <div class="stat-box pct">
+              <span class="stat-lbl">PROGRESS</span>
+              <span id="stat-percent" class="stat-num">0%</span>
             </div>
           </div>
-          <div class="main-progress-track">
-            <div id="progress-fill" class="main-progress-fill" style="width: 0%;"></div>
+
+          <div class="progress-wrap">
+            <div class="progress-labels">
+              <span>DAILY COMPLETION</span>
+              <span id="progress-fraction">0 / 0 Quests Cleared</span>
+            </div>
+            <div class="progress-track">
+              <div id="progress-fill" class="progress-fill" style="width: 0%;"></div>
+            </div>
           </div>
         </div>
 
-        <div class="chips-scroll">
-          <button class="chip active" data-filter="all">All</button>
-          <button class="chip" data-filter="pending">⬜ Pending</button>
-          <button class="chip" data-filter="completed">✅ Done</button>
-          <button class="chip" data-filter="failed">❌ Failed</button>
-          <button id="load-routine-btn" class="chip routine-chip">⚡ Load Routine</button>
+        <!-- Inline Quick Add Form (Desktop) -->
+        <div class="card desktop-form-card">
+          <div class="card-head">
+            <h2 class="sec-title">NEW OBJECTIVE <span class="hint-text">(Press '/' to type)</span></h2>
+            <div class="quick-routine-btns">
+              <button type="button" id="desktop-save-routine" class="btn btn-outline btn-xs">📌 Save Routine</button>
+              <button type="button" id="desktop-load-routine" class="btn btn-secondary btn-xs">⚡ Load Routine</button>
+            </div>
+          </div>
+
+          <form id="desktop-task-form" class="desktop-form" autocomplete="off">
+            <div class="df-row-top">
+              <input type="text" id="df-title" class="field-input" placeholder="Enter daily objective..." maxlength="120" required />
+              <button type="submit" class="btn btn-primary">+ Add Quest</button>
+            </div>
+            <div class="df-row-bottom">
+              <select id="df-category" class="field-input" aria-label="Category">
+                <option value="Study">📚 Study</option>
+                <option value="Fitness">💪 Fitness</option>
+                <option value="Personal">🎯 Personal</option>
+                <option value="Other">⚡ Other</option>
+              </select>
+              <input type="time" id="df-time" class="field-input" aria-label="Time" />
+              <input type="text" id="df-desc" class="field-input" placeholder="Optional description or target..." maxlength="200" />
+            </div>
+          </form>
         </div>
 
+        <!-- Filter Chips & Day Controls -->
+        <div class="toolbar-row">
+          <div class="chips-scroll">
+            <button class="chip active" data-filter="all">All</button>
+            <button class="chip" data-filter="pending">⬜ Pending</button>
+            <button class="chip" data-filter="completed">✅ Done</button>
+            <button class="chip" data-filter="failed">❌ Failed</button>
+            <button id="mobile-load-routine" class="chip routine-chip">⚡ Load Routine</button>
+          </div>
+
+          <div class="day-bulk-btns">
+            <button id="reset-status-btn" class="btn btn-secondary btn-xs" title="Reset all statuses to Pending">Reset</button>
+            <button id="clear-day-btn" class="btn btn-danger-outline btn-xs" title="Clear all tasks for this date">Clear Day</button>
+          </div>
+        </div>
+
+        <!-- Task List -->
         <div id="task-list" class="task-list"></div>
 
+        <!-- Empty State -->
         <div id="empty-state" class="empty-state hidden">
-          <div class="empty-emoji">⚔️</div>
-          <h3>No Quests For This Day</h3>
-          <p>Tap the <strong>+</strong> button below to add a task or load your saved routine.</p>
+          <div class="empty-icon">⚔️</div>
+          <h3>No Quests Logged For This Day</h3>
+          <p>Add an objective above (or tap <strong>+</strong> on mobile) to begin tracking.</p>
         </div>
       </section>
 
-      <section id="view-calendar" class="tab-view hidden">
-        <div class="mobile-card">
-          <div class="card-top">
-            <h2 class="sec-title">QUEST CALENDAR</h2>
-            <div class="cal-nav">
-              <button id="cal-prev-month" class="date-arrow">&#9664;</button>
-              <span id="cal-month-label" class="cal-month">December 2026</span>
-              <button id="cal-next-month" class="date-arrow">&#9654;</button>
+      <!-- Secondary Column: Calendar, History, Category Split & Cloud Sync Settings -->
+      <aside class="secondary-col">
+        <!-- Calendar & History Tab View -->
+        <div id="view-calendar" class="tab-view sub-panel">
+          <div class="card">
+            <div class="card-head">
+              <h2 class="sec-title">QUEST CALENDAR</h2>
+              <div class="cal-nav">
+                <button id="cal-prev-month" class="nav-arrow-sm" aria-label="Previous Month">&#9664;</button>
+                <span id="cal-month-label" class="cal-month">December 2026</span>
+                <button id="cal-next-month" class="nav-arrow-sm" aria-label="Next Month">&#9654;</button>
+              </div>
+            </div>
+            <div class="cal-weekdays">
+              <span>S</span><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span>
+            </div>
+            <div id="calendar-days" class="cal-grid"></div>
+            <div class="cal-legend">
+              <span><i class="dot dot-high"></i> 80–100%</span>
+              <span><i class="dot dot-mid"></i> 40–79%</span>
+              <span><i class="dot dot-low"></i> 1–39%</span>
             </div>
           </div>
-          <div class="cal-weekdays">
-            <span>S</span><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span>
-          </div>
-          <div id="calendar-days" class="cal-grid"></div>
-        </div>
 
-        <div class="mobile-card">
-          <h2 class="sec-title" style="margin-bottom: 10px;">RECENT HISTORY</h2>
-          <div id="history-list" class="history-list"></div>
-        </div>
-      </section>
-
-      <section id="view-stats" class="tab-view hidden">
-        <div class="mobile-card">
-          <h2 class="sec-title" style="margin-bottom: 6px;">ACCOUNT & CLOUD SYNC</h2>
-          <p id="user-email-display" class="helper-text">Signed in</p>
-          <button id="logout-btn" class="action-btn danger" style="width:100%;">Sign Out</button>
-        </div>
-
-        <div class="mobile-card">
-          <h2 class="sec-title" style="margin-bottom: 10px;">CATEGORY SPLIT</h2>
-          <div id="category-breakdown" class="category-list"></div>
-        </div>
-
-        <div class="mobile-card">
-          <h2 class="sec-title" style="margin-bottom: 8px;">DAILY ROUTINE & DAY ACTIONS</h2>
-          <p class="helper-text">Save today's tasks as a template so you can load them on any future day with 1 tap.</p>
-          <div class="action-grid">
-            <button id="save-routine-btn" class="action-btn">📌 Save Routine</button>
-            <button id="reset-status-btn" class="action-btn">🔄 Reset Statuses</button>
-            <button id="clear-day-btn" class="action-btn danger">🗑️ Clear Day</button>
+          <div class="card">
+            <div class="card-head">
+              <h2 class="sec-title">DAILY HISTORY LOGS</h2>
+            </div>
+            <div id="history-list" class="history-list"></div>
           </div>
         </div>
 
-        <div class="mobile-card">
-          <h2 class="sec-title" style="margin-bottom: 8px;">BACKUP & RESTORE</h2>
-          <p class="helper-text">Download a JSON backup to your storage or restore previous logs.</p>
-          <div class="action-grid">
-            <button id="export-json-btn" class="action-btn">⬇ Export JSON</button>
-            <label for="import-json-input" class="action-btn">⬆ Import JSON</label>
-            <input type="file" id="import-json-input" accept=".json,application/json" class="hidden" />
+        <!-- System, Category Split & Cloud Sync Tab View -->
+        <div id="view-stats" class="tab-view sub-panel">
+          <div class="card">
+            <div class="card-head">
+              <h2 class="sec-title">CATEGORY SPLIT</h2>
+            </div>
+            <div id="category-breakdown" class="category-list"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2 class="sec-title">CLOUD SYNC & ROUTINE</h2>
+            </div>
+            <p class="helper-text">Use the exact same Sync Key on your laptop and phone to share tasks automatically.</p>
+            <div class="sync-key-row">
+              <input type="text" id="sync-key-input" class="field-input" placeholder="e.g. musashi-personal" />
+              <button id="save-sync-key-btn" class="btn btn-primary btn-sm">Sync</button>
+            </div>
+            <div class="action-grid" style="margin-top: 10px;">
+              <button id="mobile-save-routine" class="btn btn-secondary btn-sm">📌 Save Routine</button>
+              <button id="force-sync-btn" class="btn btn-outline btn-sm">🔄 Refresh Cloud</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2 class="sec-title">JSON BACKUP</h2>
+            </div>
+            <p class="helper-text">Export all dates and routines to a JSON file or restore from a backup.</p>
+            <div class="action-grid">
+              <button id="export-json-btn" class="btn btn-secondary btn-sm">⬇ Export JSON</button>
+              <label for="import-json-input" class="btn btn-outline btn-sm file-label">⬆ Import JSON</label>
+              <input type="file" id="import-json-input" accept=".json,application/json" class="hidden" />
+            </div>
           </div>
         </div>
-      </section>
+      </aside>
     </main>
 
-    <button id="open-drawer-btn" class="fab-btn" aria-label="Add Task">+</button>
+    <!-- Mobile Floating Action Button (+) -->
+    <button id="open-drawer-btn" class="fab-btn" aria-label="Add or Edit Task">+</button>
 
+    <!-- Mobile Bottom Tab Bar -->
     <nav class="bottom-nav">
       <button class="nav-tab active" data-target="view-quests">
         <span class="nav-icon">⚔️</span>
@@ -199,50 +256,39 @@
         <span class="nav-label">History</span>
       </button>
       <button class="nav-tab" data-target="view-stats">
-        <span class="nav-icon">📊</span>
+        <span class="nav-icon">⚙️</span>
         <span class="nav-label">System</span>
       </button>
     </nav>
   </div>
 
+  <!-- Slide-Up Drawer (Used for Mobile Add & Desktop/Mobile Edit) -->
   <div id="drawer-backdrop" class="drawer-backdrop hidden"></div>
   <div id="task-drawer" class="bottom-drawer hidden" role="dialog" aria-modal="true">
     <div class="drawer-handle"></div>
     <div class="drawer-header">
-      <h3 id="form-heading" class="sec-title">NEW QUEST</h3>
-      <button id="close-drawer-btn" class="circle-btn" type="button">✕</button>
+      <h3 id="drawer-heading" class="sec-title">NEW QUEST</h3>
+      <button id="close-drawer-btn" class="icon-circle" type="button">✕</button>
     </div>
 
-    <form id="task-form" class="drawer-form" autocomplete="off">
+    <form id="drawer-task-form" class="drawer-form" autocomplete="off">
       <input type="hidden" id="edit-task-id" value="" />
-
-      <input
-        type="text"
-        id="task-title"
-        class="m-input"
-        placeholder="What is your objective?"
-        maxlength="120"
-        required
-      />
-
+      <input type="text" id="drawer-title" class="field-input" placeholder="Objective title..." maxlength="120" required />
       <div class="drawer-row-2">
-        <select id="task-category" class="m-input" aria-label="Category">
+        <select id="drawer-category" class="field-input" aria-label="Category">
           <option value="Study">📚 Study</option>
           <option value="Fitness">💪 Fitness</option>
           <option value="Personal">🎯 Personal</option>
           <option value="Other">⚡ Other</option>
         </select>
-
-        <input type="time" id="task-time" class="m-input" aria-label="Time" />
+        <input type="time" id="drawer-time" class="field-input" aria-label="Time" />
       </div>
-
-      <input type="text" id="task-desc" class="m-input" placeholder="Notes (optional)" maxlength="200" />
-
-      <button type="submit" id="submit-task-btn" class="submit-fab-btn">Save Quest</button>
+      <input type="text" id="drawer-desc" class="field-input" placeholder="Notes (optional)" maxlength="200" />
+      <button type="submit" id="drawer-submit-btn" class="btn btn-primary" style="width:100%;padding:13px;">Save Quest</button>
     </form>
   </div>
 
-  <div id="toast" class="toast"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="script.js"></script>
 </body>
