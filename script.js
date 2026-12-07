@@ -4,8 +4,8 @@
   // ==========================================================================
   // 1. Supabase Configuration (Replace with your Project URL & Publishable/Anon Key)
   // ==========================================================================
-  const SUPABASE_URL = 'YOUR_SUPABASE_PROJECT_URL';
-  const SUPABASE_ANON_KEY = 'YOUR_SUPABASE_PUBLISHABLE_OR_ANON_KEY';
+  const SUPABASE_URL = 'https://djykerrgrbjsazheqyee.supabase.co';
+  const SUPABASE_ANON_KEY = 'https://djykerrgrbjsazheqyee.supabase.co/rest/v1/';
 
   const SYNC_KEY_STORAGE = 'musashi_personal_sync_key';
   const ROUTINE_KEY = 'daily_task_tracker_routine_v2';
