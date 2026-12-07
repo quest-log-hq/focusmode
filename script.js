@@ -1,1046 +1,996 @@
-/**
- * PERSONAL DAILY TASK TRACKER V2.0
- * Features: Date-keyed LocalStorage, XP/Rank System, Streak Engine,
- * Focus Pomodoro Timer, Routine Templates, Drag & Drop Reorder, Web Audio SFX
- */
-
 (function () {
   'use strict';
 
   // ==========================================================================
-  // 1. Constants & State
+  // 1. Supabase Configuration (Replace with your Project URL & Publishable/Anon Key)
   // ==========================================================================
-  const STORAGE_KEY = 'daily_task_tracker_v1';
+  const SUPABASE_URL = 'YOUR_SUPABASE_PROJECT_URL';
+  const SUPABASE_ANON_KEY = 'YOUR_SUPABASE_PUBLISHABLE_OR_ANON_KEY';
+
+  const SYNC_KEY_STORAGE = 'musashi_personal_sync_key';
   const ROUTINE_KEY = 'daily_task_tracker_routine_v2';
   const THEME_KEY = 'daily_task_tracker_theme';
   const SOUND_KEY = 'daily_task_tracker_sound';
+  const CACHE_PREFIX = 'musashi_no_login_cache_';
 
   const XP_PER_TASK = 25;
   const XP_PER_LEVEL = 100;
 
   const RANKS = [
-    { minLevel: 1, title: 'E-RANK INITIATE' },
-    { minLevel: 3, title: 'D-RANK CHALLENGER' },
-    { minLevel: 6, title: 'C-RANK DISCIPLINED' },
-    { minLevel: 10, title: 'B-RANK VANGUARD' },
-    { minLevel: 15, title: 'A-RANK MASTER' },
+    { minLevel: 1, title: 'E-RANK' },
+    { minLevel: 3, title: 'D-RANK' },
+    { minLevel: 6, title: 'C-RANK' },
+    { minLevel: 10, title: 'B-RANK' },
+    { minLevel: 15, title: 'A-RANK' },
     { minLevel: 25, title: 'S-RANK MONARCH' }
   ];
 
-  const MOTIVATIONAL_QUOTES = [
+  const QUOTES = [
+    '"The way of the sword is the way of life. Master today."',
+    '"Do nothing which is of no use." — Miyamoto Musashi',
+    '"Today is victory over yourself of yesterday." — Miyamoto Musashi',
     '"Discipline is choosing between what you want now and what you want most."',
-    '"Small daily improvements over time lead to stunning results."',
-    '"Focus on the process, not the outcome. Clear one quest at a time."',
-    '"You do not rise to the level of your goals; you fall to the level of your systems."',
-    '"Consistency beats intensity when intensity fades."'
+    '"Small daily improvements over time lead to stunning results."'
   ];
 
   function getLocalDateString(dateObj = new Date()) {
-    const year = dateObj.getFullYear();
-    const month = String(dateObj.getMonth() + 1).padStart(2, '0');
-    const day = String(dateObj.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
+    const y = dateObj.getFullYear();
+    const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+    const d = String(dateObj.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
   }
 
   const todayStr = getLocalDateString();
 
-  let appState = {
-    tasksByDate: loadJSON(STORAGE_KEY, {}),
+  const supabaseClient =
+    window.supabase &&
+    SUPABASE_URL &&
+    SUPABASE_ANON_KEY &&
+    !SUPABASE_URL.startsWith('YOUR_')
+      ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+      : null;
+
+  let state = {
+    syncKey: localStorage.getItem(SYNC_KEY_STORAGE) || 'musashi-personal',
+    tasksByDate: {},
     routineTemplate: loadJSON(ROUTINE_KEY, []),
     selectedDate: todayStr,
-    currentFilter: 'all',
-    searchQuery: '',
-    calendarYear: new Date().getFullYear(),
-    calendarMonth: new Date().getMonth(),
-    soundEnabled: localStorage.getItem(SOUND_KEY) !== 'false',
-    draggedTaskId: null
+    filter: 'all',
+    activeMobileTab: 'view-quests',
+    calYear: new Date().getFullYear(),
+    calMonth: new Date().getMonth(),
+    sound: localStorage.getItem(SOUND_KEY) !== 'false',
+    realtimeChannel: null
   };
 
-  // Focus Timer State
-  let focusState = {
-    activeTaskTitle: '',
-    secondsLeft: 25 * 60,
-    isRunning: false,
-    intervalId: null
+  state.tasksByDate = loadJSON(CACHE_PREFIX + state.syncKey, {});
+
+  let focus = {
+    title: '',
+    seconds: 25 * 60,
+    running: false,
+    timerId: null
   };
 
-  // ==========================================================================
-  // 2. DOM References
-  // ==========================================================================
-  const dom = {
-    rankBadge: document.getElementById('rank-badge'),
-    streakBadge: document.getElementById('streak-badge'),
-    playerLevel: document.getElementById('player-level'),
-    xpText: document.getElementById('xp-text'),
-    xpFill: document.getElementById('xp-fill'),
-
-    datePicker: document.getElementById('date-picker'),
-    prevDayBtn: document.getElementById('prev-day-btn'),
-    nextDayBtn: document.getElementById('next-day-btn'),
-    todayBtn: document.getElementById('today-btn'),
-    soundToggleBtn: document.getElementById('sound-toggle-btn'),
-    themeToggleBtn: document.getElementById('theme-toggle-btn'),
-    themeIcon: document.getElementById('theme-icon'),
-    themeLabel: document.getElementById('theme-label'),
-    quoteEl: document.getElementById('motivational-quote'),
-
-    focusBar: document.getElementById('focus-bar'),
-    focusTaskName: document.getElementById('focus-task-name'),
-    focusTimerDisplay: document.getElementById('focus-timer-display'),
-    focusStartPauseBtn: document.getElementById('focus-start-pause-btn'),
-    focusResetBtn: document.getElementById('focus-reset-btn'),
-    focusCloseBtn: document.getElementById('focus-close-btn'),
-
-    displayDateFull: document.getElementById('display-date-full'),
-    dateStatusPill: document.getElementById('date-status-pill'),
-    saveRoutineBtn: document.getElementById('save-routine-btn'),
-    loadRoutineBtn: document.getElementById('load-routine-btn'),
-    statTotal: document.getElementById('stat-total'),
-    statCompleted: document.getElementById('stat-completed'),
-    statPending: document.getElementById('stat-pending'),
-    statPercent: document.getElementById('stat-percent'),
-    progressFraction: document.getElementById('progress-fraction'),
-    progressFill: document.getElementById('progress-fill'),
-
-    taskForm: document.getElementById('task-form'),
-    formHeading: document.getElementById('form-heading'),
-    editTaskId: document.getElementById('edit-task-id'),
-    taskTitle: document.getElementById('task-title'),
-    taskCategory: document.getElementById('task-category'),
-    taskPriority: document.getElementById('task-priority'),
-    taskTime: document.getElementById('task-time'),
-    taskDesc: document.getElementById('task-desc'),
-    submitTaskBtn: document.getElementById('submit-task-btn'),
-    cancelEditBtn: document.getElementById('cancel-edit-btn'),
-
-    filterBtns: document.querySelectorAll('.filter-btn'),
-    searchInput: document.getElementById('search-input'),
-    resetStatusBtn: document.getElementById('reset-status-btn'),
-    clearDayBtn: document.getElementById('clear-day-btn'),
-    taskList: document.getElementById('task-list'),
-    emptyState: document.getElementById('empty-state'),
-
-    calPrevMonth: document.getElementById('cal-prev-month'),
-    calNextMonth: document.getElementById('cal-next-month'),
-    calMonthLabel: document.getElementById('cal-month-label'),
-    calendarDays: document.getElementById('calendar-days'),
-    categoryBreakdown: document.getElementById('category-breakdown'),
-    historyList: document.getElementById('history-list'),
-
-    exportJsonBtn: document.getElementById('export-json-btn'),
-    importJsonInput: document.getElementById('import-json-input'),
-    toast: document.getElementById('toast')
-  };
+  const $ = (id) => document.getElementById(id);
 
   // ==========================================================================
-  // 3. Synthetic Web Audio Sound Effects (Zero external MP3s required)
+  // 2. Storage, Audio & Utility Helpers
   // ==========================================================================
-  function playTone(type) {
-    if (!appState.soundEnabled) return;
+  function loadJSON(key, fallback) {
     try {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      const ctx = new AudioCtx();
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
+  function saveCache() {
+    try {
+      localStorage.setItem(CACHE_PREFIX + state.syncKey, JSON.stringify(state.tasksByDate));
+    } catch {}
+  }
+
+  function vibrate(ms = 25) {
+    if (navigator.vibrate) navigator.vibrate(ms);
+  }
+
+  function playTone(type) {
+    if (!state.sound) return;
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      const ctx = new Ctx();
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.connect(gain);
       gain.connect(ctx.destination);
-
       const now = ctx.currentTime;
+
       if (type === 'complete') {
         osc.type = 'triangle';
         osc.frequency.setValueAtTime(523.25, now);
         osc.frequency.setValueAtTime(659.25, now + 0.08);
         osc.frequency.setValueAtTime(783.99, now + 0.16);
         gain.gain.setValueAtTime(0.12, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
         osc.start(now);
-        osc.stop(now + 0.32);
-      } else if (type === 'fail') {
-        osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(220, now);
-        osc.frequency.linearRampToValueAtTime(150, now + 0.2);
-        gain.gain.setValueAtTime(0.08, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-        osc.start(now);
-        osc.stop(now + 0.22);
+        osc.stop(now + 0.3);
       } else {
         osc.type = 'sine';
-        osc.frequency.setValueAtTime(440, now);
+        osc.frequency.setValueAtTime(420, now);
         gain.gain.setValueAtTime(0.06, now);
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
         osc.start(now);
         osc.stop(now + 0.1);
       }
-    } catch {
-      // Ignore if browser blocks audio before gesture
-    }
+    } catch {}
   }
 
-  // ==========================================================================
-  // 4. Storage & Utility Helpers
-  // ==========================================================================
-  function loadJSON(key, fallback) {
-    try {
-      const raw = localStorage.getItem(key);
-      if (!raw) return fallback;
-      const parsed = JSON.parse(raw);
-      return parsed !== null ? parsed : fallback;
-    } catch {
-      return fallback;
-    }
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = $('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2500);
   }
 
-  function saveTasksToStorage() {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(appState.tasksByDate));
+  function escapeHTML(str) {
+    const div = document.createElement('div');
+    div.textContent = str || '';
+    return div.innerHTML;
   }
 
-  function saveRoutineToStorage() {
-    localStorage.setItem(ROUTINE_KEY, JSON.stringify(appState.routineTemplate));
+  function normalizeRow(row) {
+    return {
+      id: row.id,
+      task_date: row.task_date,
+      title: row.title,
+      description: row.description || '',
+      category: row.category || 'Other',
+      status: row.status || 'pending',
+      task_time: row.task_time || ''
+    };
   }
 
-  function getTasksForDate(dateStr) {
-    return appState.tasksByDate[dateStr] || [];
-  }
-
-  function formatReadableDate(dateStr) {
-    const [y, m, d] = dateStr.split('-').map(Number);
-    return new Date(y, m - 1, d).toLocaleDateString('en-US', {
-      weekday: 'long',
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric'
+  function groupRowsByDate(rows) {
+    const map = {};
+    (rows || []).forEach((r) => {
+      const d = r.task_date;
+      if (!map[d]) map[d] = [];
+      map[d].push(normalizeRow(r));
     });
+    return map;
   }
 
-  function formatShortDate(dateStr) {
-    const [y, m, d] = dateStr.split('-').map(Number);
-    return new Date(y, m - 1, d).toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric'
-    });
+  function getTasks(dateStr) {
+    return state.tasksByDate[dateStr] || [];
   }
 
-  function calculateDayStats(tasks) {
+  function calcStats(tasks) {
     const total = tasks.length;
     const completed = tasks.filter((t) => t.status === 'completed').length;
-    const pendingOrMissed = total - completed;
+    const pending = total - completed;
     const percent = total === 0 ? 0 : Math.round((completed / total) * 100);
-    return { total, completed, pendingOrMissed, percent };
+    return { total, completed, pending, percent };
   }
 
-  function calculateGlobalXPAndStreak() {
-    let totalCompleted = 0;
-    Object.values(appState.tasksByDate).forEach((tasks) => {
-      totalCompleted += tasks.filter((t) => t.status === 'completed').length;
+  function calcXPAndStreak() {
+    let doneAll = 0;
+    Object.values(state.tasksByDate).forEach((arr) => {
+      doneAll += arr.filter((t) => t.status === 'completed').length;
     });
 
-    const totalXP = totalCompleted * XP_PER_TASK;
+    const totalXP = doneAll * XP_PER_TASK;
     const level = Math.floor(totalXP / XP_PER_LEVEL) + 1;
-    const currentLevelXP = totalXP % XP_PER_LEVEL;
+    const currXP = totalXP % XP_PER_LEVEL;
 
-    let rankTitle = RANKS[0].title;
+    let rank = RANKS[0].title;
     for (const r of RANKS) {
-      if (level >= r.minLevel) rankTitle = r.title;
+      if (level >= r.minLevel) rank = r.title;
     }
 
     let streak = 0;
-    const checkDate = new Date();
-    const todayStats = calculateDayStats(getTasksForDate(todayStr));
+    const d = new Date();
+    const todayStats = calcStats(getTasks(todayStr));
     if (todayStats.total === 0 || todayStats.percent < 50) {
-      checkDate.setDate(checkDate.getDate() - 1);
+      d.setDate(d.getDate() - 1);
     }
 
     while (true) {
-      const dStr = getLocalDateString(checkDate);
-      const dayTasks = getTasksForDate(dStr);
-      const stats = calculateDayStats(dayTasks);
-      if (stats.total > 0 && stats.percent >= 50) {
+      const s = calcStats(getTasks(getLocalDateString(d)));
+      if (s.total > 0 && s.percent >= 50) {
         streak++;
-        checkDate.setDate(checkDate.getDate() - 1);
+        d.setDate(d.getDate() - 1);
       } else {
         break;
       }
     }
 
-    return { level, currentLevelXP, rankTitle, streak };
-  }
-
-  let toastTimer = null;
-  function showToast(message) {
-    dom.toast.textContent = message;
-    dom.toast.classList.add('show');
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => dom.toast.classList.remove('show'), 2800);
-  }
-
-  function escapeHTML(str) {
-    const div = document.createElement('div');
-    div.textContent = str;
-    return div.innerHTML;
+    return { level, currXP, rank, streak };
   }
 
   // ==========================================================================
-  // 5. Theme & Sound Toggles
+  // 3. Automatic Supabase Cloud Sync (No Login Required)
   // ==========================================================================
-  function initThemeAndSound() {
-    const savedTheme = localStorage.getItem(THEME_KEY) || 'dark';
-    applyTheme(savedTheme);
-    dom.soundToggleBtn.textContent = appState.soundEnabled ? '🔊' : '🔇';
+  async function syncFromCloud() {
+    if (!supabaseClient) {
+      $('sync-status-pill').textContent = '💾 LOCAL';
+      return;
+    }
+
+    $('sync-status-pill').textContent = '☁️ SYNCING';
+    const { data, error } = await supabaseClient
+      .from('tasks')
+      .select('*')
+      .eq('sync_key', state.syncKey)
+      .order('created_at', { ascending: true });
+
+    if (error) {
+      $('sync-status-pill').textContent = '⚠️ OFFLINE';
+      return;
+    }
+
+    state.tasksByDate = groupRowsByDate(data);
+    saveCache();
+    $('sync-status-pill').textContent = '☁️ LIVE';
+    renderAll();
   }
 
-  function applyTheme(theme) {
-    document.documentElement.setAttribute('data-theme', theme);
-    localStorage.setItem(THEME_KEY, theme);
-    dom.themeIcon.textContent = theme === 'dark' ? '☀️' : '🌙';
-    dom.themeLabel.textContent = theme === 'dark' ? 'Light' : 'Dark';
+  function subscribeRealtime() {
+    if (state.realtimeChannel && supabaseClient) {
+      supabaseClient.removeChannel(state.realtimeChannel);
+      state.realtimeChannel = null;
+    }
+    if (!supabaseClient) return;
+
+    state.realtimeChannel = supabaseClient
+      .channel('musashi-live-' + state.syncKey)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'tasks',
+          filter: `sync_key=eq.${state.syncKey}`
+        },
+        (payload) => {
+          const ev = payload.eventType;
+          const newRow = payload.new;
+          const oldRow = payload.old;
+
+          if (ev === 'INSERT' && newRow) {
+            const d = newRow.task_date;
+            if (!state.tasksByDate[d]) state.tasksByDate[d] = [];
+            if (!state.tasksByDate[d].some((t) => t.id === newRow.id)) {
+              state.tasksByDate[d].push(normalizeRow(newRow));
+            }
+          } else if (ev === 'UPDATE' && newRow) {
+            Object.keys(state.tasksByDate).forEach((d) => {
+              state.tasksByDate[d] = state.tasksByDate[d].filter((t) => t.id !== newRow.id);
+              if (!state.tasksByDate[d].length) delete state.tasksByDate[d];
+            });
+            const d = newRow.task_date;
+            if (!state.tasksByDate[d]) state.tasksByDate[d] = [];
+            state.tasksByDate[d].push(normalizeRow(newRow));
+          } else if (ev === 'DELETE' && oldRow) {
+            Object.keys(state.tasksByDate).forEach((d) => {
+              state.tasksByDate[d] = state.tasksByDate[d].filter((t) => t.id !== oldRow.id);
+              if (!state.tasksByDate[d].length) delete state.tasksByDate[d];
+            });
+          }
+
+          saveCache();
+          renderAll();
+        }
+      )
+      .subscribe();
   }
 
   // ==========================================================================
-  // 6. Focus Pomodoro Timer Logic
-  // ==========================================================================
-  function openFocusTimer(taskTitle) {
-    focusState.activeTaskTitle = taskTitle;
-    focusState.secondsLeft = 25 * 60;
-    focusState.isRunning = true;
-    dom.focusTaskName.textContent = taskTitle;
-    dom.focusBar.classList.remove('hidden');
-    updateFocusDisplay();
-    startFocusInterval();
-    playTone('click');
-  }
-
-  function startFocusInterval() {
-    clearInterval(focusState.intervalId);
-    dom.focusStartPauseBtn.textContent = 'Pause';
-    focusState.intervalId = setInterval(() => {
-      if (!focusState.isRunning) return;
-      focusState.secondsLeft--;
-      updateFocusDisplay();
-      if (focusState.secondsLeft <= 0) {
-        clearInterval(focusState.intervalId);
-        focusState.isRunning = false;
-        dom.focusStartPauseBtn.textContent = 'Done';
-        playTone('complete');
-        showToast(`Focus session complete for "${focusState.activeTaskTitle}"!`);
-      }
-    }, 1000);
-  }
-
-  function closeFocusTimer() {
-    clearInterval(focusState.intervalId);
-    focusState.isRunning = false;
-    dom.focusBar.classList.add('hidden');
-  }
-
-  function updateFocusDisplay() {
-    const mins = String(Math.floor(focusState.secondsLeft / 60)).padStart(2, '0');
-    const secs = String(focusState.secondsLeft % 60).padStart(2, '0');
-    dom.focusTimerDisplay.textContent = `${mins}:${secs}`;
-  }
-
-  // ==========================================================================
-  // 7. Rendering Functions
+  // 4. Rendering
   // ==========================================================================
   function renderAll() {
-    renderHUDAndDashboard();
-    renderTaskList();
+    renderHeader();
+    renderTasks();
     renderCalendar();
-    renderCategoryBreakdown();
-    renderHistoryList();
+    renderHistory();
+    renderCategories();
   }
 
-  function renderHUDAndDashboard() {
-    const { level, currentLevelXP, rankTitle, streak } = calculateGlobalXPAndStreak();
-    dom.playerLevel.textContent = `LVL ${level}`;
-    dom.xpText.textContent = `${currentLevelXP} / ${XP_PER_LEVEL} XP`;
-    dom.xpFill.style.width = `${(currentLevelXP / XP_PER_LEVEL) * 100}%`;
-    dom.rankBadge.textContent = rankTitle;
-    dom.streakBadge.textContent = `🔥 ${streak} DAY STREAK`;
+  function renderHeader() {
+    const { level, currXP, rank, streak } = calcXPAndStreak();
+    $('rank-badge').textContent = rank;
+    $('streak-badge').textContent = `🔥 ${streak}d`;
+    $('player-level').textContent = `LVL ${level}`;
+    $('xp-text').textContent = `${currXP} / ${XP_PER_LEVEL} XP`;
+    $('xp-bar-fill').style.width = `${(currXP / XP_PER_LEVEL) * 100}%`;
 
-    const dateStr = appState.selectedDate;
-    dom.datePicker.value = dateStr;
-    dom.displayDateFull.textContent = formatReadableDate(dateStr);
-
-    if (dateStr === todayStr) {
-      dom.dateStatusPill.textContent = 'TODAY';
-      dom.dateStatusPill.className = 'status-pill today-pill';
-    } else if (dateStr < todayStr) {
-      dom.dateStatusPill.textContent = 'PAST LOG';
-      dom.dateStatusPill.className = 'status-pill past-pill';
-    } else {
-      dom.dateStatusPill.textContent = 'UPCOMING';
-      dom.dateStatusPill.className = 'status-pill past-pill';
-    }
-
-    const tasks = getTasksForDate(dateStr);
-    const stats = calculateDayStats(tasks);
-
-    dom.statTotal.textContent = stats.total;
-    dom.statCompleted.textContent = stats.completed;
-    dom.statPending.textContent = stats.pendingOrMissed;
-    dom.statPercent.textContent = `${stats.percent}%`;
-
-    dom.progressFraction.textContent = `${stats.completed} / ${stats.total} Quests Cleared`;
-    dom.progressFill.style.width = `${stats.percent}%`;
-  }
-
-  function renderTaskList() {
-    const allTasks = getTasksForDate(appState.selectedDate);
-    const query = appState.searchQuery.toLowerCase();
-
-    const filteredTasks = allTasks.filter((task) => {
-      const matchesFilter = appState.currentFilter === 'all' || task.status === appState.currentFilter;
-      const matchesSearch =
-        !query ||
-        task.title.toLowerCase().includes(query) ||
-        (task.description && task.description.toLowerCase().includes(query));
-      return matchesFilter && matchesSearch;
+    $('date-picker').value = state.selectedDate;
+    const [y, m, day] = state.selectedDate.split('-').map(Number);
+    const labelDate = new Date(y, m - 1, day).toLocaleDateString('en-US', {
+      weekday: 'long',
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric'
     });
+    const tag = state.selectedDate === todayStr ? 'TODAY' : state.selectedDate < todayStr ? 'PAST LOG' : 'UPCOMING';
+    $('display-date-sub').textContent = `${labelDate} • ${tag}`;
 
-    dom.taskList.innerHTML = '';
+    const stats = calcStats(getTasks(state.selectedDate));
+    $('stat-total').textContent = stats.total;
+    $('stat-completed').textContent = stats.completed;
+    $('stat-pending').textContent = stats.pending;
+    $('stat-percent').textContent = `${stats.percent}%`;
+    $('progress-fraction').textContent = `${stats.completed} / ${stats.total} Quests Cleared`;
+    $('progress-fill').style.width = `${stats.percent}%`;
+  }
 
-    if (filteredTasks.length === 0) {
-      dom.emptyState.classList.remove('hidden');
+  function renderTasks() {
+    const listEl = $('task-list');
+    const emptyEl = $('empty-state');
+    const all = getTasks(state.selectedDate);
+    const filtered = all.filter((t) => state.filter === 'all' || t.status === state.filter);
+
+    listEl.innerHTML = '';
+    if (filtered.length === 0) {
+      emptyEl.classList.remove('hidden');
       return;
     }
+    emptyEl.classList.add('hidden');
 
-    dom.emptyState.classList.add('hidden');
-
-    const statusTextMap = {
-      completed: 'Cleared',
-      not_completed: 'Failed',
-      pending: 'Pending'
-    };
-
-    const priorityLabelMap = {
-      high: 'HIGH',
-      medium: 'MED',
-      low: 'LOW'
-    };
-
-    filteredTasks.forEach((task) => {
-      const priority = task.priority || 'medium';
+    filtered.forEach((task) => {
       const card = document.createElement('div');
-      card.className = `task-item status-${task.status}`;
-      card.setAttribute('draggable', 'true');
-      card.dataset.id = task.id;
-
-      const timeBadge = task.time ? `<span class="time-tag">⏰ ${escapeHTML(task.time)}</span>` : '';
-      const descBlock = task.description ? `<p class="task-desc-text">${escapeHTML(task.description)}</p>` : '';
+      card.className = `task-card status-${task.status}`;
 
       card.innerHTML = `
-        <span class="drag-handle" title="Drag to reorder">⋮⋮</span>
-        <div class="task-info">
-          <div class="task-top-meta">
-            <span class="category-tag">${escapeHTML(task.category)}</span>
-            <span class="priority-pill priority-${priority}">${priorityLabelMap[priority]}</span>
-            ${timeBadge}
-            <span class="status-badge-text">• ${statusTextMap[task.status]}</span>
+        <div class="tc-top">
+          <div class="tc-badges">
+            <span class="tc-cat">${escapeHTML(task.category)}</span>
+            ${task.task_time ? `<span class="tc-time">⏰ ${escapeHTML(task.task_time)}</span>` : ''}
           </div>
-          <div class="task-title-text">${escapeHTML(task.title)}</div>
-          ${descBlock}
+          <div class="tc-menu-btns">
+            <button type="button" class="tc-icon-btn" data-act="focus" data-id="${task.id}" title="25m Focus Timer">⏱️</button>
+            <button type="button" class="tc-icon-btn" data-act="edit" data-id="${task.id}" title="Edit Quest">✏️</button>
+            <button type="button" class="tc-icon-btn" data-act="delete" data-id="${task.id}" title="Delete Quest">🗑️</button>
+          </div>
         </div>
-
-        <div class="task-controls">
-          <button type="button" class="edit-delete-btn" data-action="focus" data-id="${task.id}" title="Start 25m Focus Timer">⏱️</button>
-          <div class="action-divider"></div>
-
-          <button
-            type="button"
-            class="status-btn ${task.status === 'completed' ? 'active-tick' : ''}"
-            data-action="status"
-            data-status="completed"
-            data-id="${task.id}"
-            title="Mark Completed (+25 XP)"
-          >✅</button>
-
-          <button
-            type="button"
-            class="status-btn ${task.status === 'not_completed' ? 'active-cross' : ''}"
-            data-action="status"
-            data-status="not_completed"
-            data-id="${task.id}"
-            title="Mark Not Completed"
-          >❌</button>
-
-          <button
-            type="button"
-            class="status-btn ${task.status === 'pending' ? 'active-pending' : ''}"
-            data-action="status"
-            data-status="pending"
-            data-id="${task.id}"
-            title="Keep Pending"
-          >⬜</button>
-
-          <div class="action-divider"></div>
-
-          <button type="button" class="edit-delete-btn" data-action="edit" data-id="${task.id}" title="Edit Task">✏️</button>
-          <button type="button" class="edit-delete-btn delete-btn" data-action="delete" data-id="${task.id}" title="Delete Task">🗑️</button>
+        <div class="tc-title">${escapeHTML(task.title)}</div>
+        ${task.description ? `<div class="tc-desc">${escapeHTML(task.description)}</div>` : ''}
+        <div class="tc-status-bar">
+          <button type="button" class="thumb-status-btn ${task.status === 'completed' ? 'active-tick' : ''}" data-act="status" data-st="completed" data-id="${task.id}">✅ Done</button>
+          <button type="button" class="thumb-status-btn ${task.status === 'failed' ? 'active-cross' : ''}" data-act="status" data-st="failed" data-id="${task.id}">❌ Cross</button>
+          <button type="button" class="thumb-status-btn ${task.status === 'pending' ? 'active-pending' : ''}" data-act="status" data-st="pending" data-id="${task.id}">⬜ Pending</button>
         </div>
       `;
 
-      card.addEventListener('dragstart', () => {
-        appState.draggedTaskId = task.id;
-        card.classList.add('dragging');
-      });
+      let startX = 0;
+      card.addEventListener('touchstart', (e) => {
+        startX = e.changedTouches[0].clientX;
+      }, { passive: true });
 
-      card.addEventListener('dragend', () => {
-        appState.draggedTaskId = null;
-        card.classList.remove('dragging');
-      });
+      card.addEventListener('touchend', (e) => {
+        const diffX = e.changedTouches[0].clientX - startX;
+        if (Math.abs(diffX) > 85) {
+          setStatus(task.id, diffX > 0 ? 'completed' : 'failed');
+        }
+      }, { passive: true });
 
-      card.addEventListener('dragover', (e) => {
-        e.preventDefault();
-      });
-
-      card.addEventListener('drop', (e) => {
-        e.preventDefault();
-        if (!appState.draggedTaskId || appState.draggedTaskId === task.id) return;
-        reorderTasks(appState.draggedTaskId, task.id);
-      });
-
-      dom.taskList.appendChild(card);
-    });
-  }
-
-  function renderCategoryBreakdown() {
-    const tasks = getTasksForDate(appState.selectedDate);
-    const categories = ['Study', 'Fitness', 'Personal', 'Other'];
-    dom.categoryBreakdown.innerHTML = '';
-
-    if (tasks.length === 0) {
-      dom.categoryBreakdown.innerHTML = `<p class="history-sub-text">Add tasks to view category distribution.</p>`;
-      return;
-    }
-
-    categories.forEach((cat) => {
-      const catTasks = tasks.filter((t) => t.category === cat);
-      if (catTasks.length === 0) return;
-
-      const done = catTasks.filter((t) => t.status === 'completed').length;
-      const pct = Math.round((done / catTasks.length) * 100);
-
-      const row = document.createElement('div');
-      row.className = 'cat-row';
-      row.innerHTML = `
-        <div class="cat-row-header">
-          <span>${cat}</span>
-          <span>${done}/${catTasks.length} (${pct}%)</span>
-        </div>
-        <div class="cat-bar-track">
-          <div class="cat-bar-fill" style="width: ${pct}%;"></div>
-        </div>
-      `;
-      dom.categoryBreakdown.appendChild(row);
+      listEl.appendChild(card);
     });
   }
 
   function renderCalendar() {
-    const year = appState.calendarYear;
-    const month = appState.calendarMonth;
-    const monthDate = new Date(year, month, 1);
+    const y = state.calYear;
+    const m = state.calMonth;
+    const first = new Date(y, m, 1);
+    $('cal-month-label').textContent = first.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 
-    dom.calMonthLabel.textContent = monthDate.toLocaleDateString('en-US', {
-      month: 'long',
-      year: 'numeric'
-    });
+    const startDay = first.getDay();
+    const totalDays = new Date(y, m + 1, 0).getDate();
+    const grid = $('calendar-days');
+    grid.innerHTML = '';
 
-    const firstDayIndex = monthDate.getDay();
-    const daysInMonth = new Date(year, month + 1, 0).getDate();
-    dom.calendarDays.innerHTML = '';
-
-    for (let i = 0; i < firstDayIndex; i++) {
-      const emptyCell = document.createElement('div');
-      emptyCell.className = 'cal-day empty';
-      dom.calendarDays.appendChild(emptyCell);
+    for (let i = 0; i < startDay; i++) {
+      const empty = document.createElement('div');
+      empty.className = 'cal-day empty';
+      grid.appendChild(empty);
     }
 
-    for (let day = 1; day <= daysInMonth; day++) {
-      const cellDateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-      const dayTasks = getTasksForDate(cellDateStr);
+    for (let d = 1; d <= totalDays; d++) {
+      const dStr = `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      const tasks = getTasks(dStr);
       const cell = document.createElement('button');
       cell.type = 'button';
       cell.className = 'cal-day';
-      cell.textContent = day;
+      cell.textContent = d;
 
-      if (cellDateStr === appState.selectedDate) cell.classList.add('selected-day');
-      if (cellDateStr === todayStr) cell.classList.add('is-today');
+      if (dStr === state.selectedDate) cell.classList.add('selected-day');
 
-      if (dayTasks.length > 0) {
-        const { percent } = calculateDayStats(dayTasks);
+      if (tasks.length > 0) {
+        const { percent } = calcStats(tasks);
         const dot = document.createElement('span');
-        dot.className = 'cal-dot';
-        if (percent >= 80) dot.classList.add('dot-high');
-        else if (percent >= 40) dot.classList.add('dot-mid');
-        else dot.classList.add('dot-low');
+        dot.className = 'cal-dot ' + (percent >= 80 ? 'dot-high' : percent >= 40 ? 'dot-mid' : 'dot-low');
         cell.appendChild(dot);
-        cell.title = `${cellDateStr}: ${percent}% (${dayTasks.length} tasks)`;
       }
 
-      cell.addEventListener('click', () => selectDate(cellDateStr));
-      dom.calendarDays.appendChild(cell);
+      cell.addEventListener('click', () => {
+        selectDate(dStr);
+        switchMobileTab('view-quests');
+      });
+
+      grid.appendChild(cell);
     }
   }
 
-  function renderHistoryList() {
-    const savedDates = Object.keys(appState.tasksByDate)
-      .filter((d) => appState.tasksByDate[d].length > 0)
+  function renderHistory() {
+    const list = $('history-list');
+    const dates = Object.keys(state.tasksByDate)
+      .filter((d) => state.tasksByDate[d].length > 0)
       .sort((a, b) => b.localeCompare(a));
 
-    dom.historyList.innerHTML = '';
+    list.innerHTML = dates.length ? '' : '<p class="helper-text">No logs recorded yet.</p>';
 
-    if (savedDates.length === 0) {
-      dom.historyList.innerHTML = `<p class="history-sub-text">No historical logs yet.</p>`;
-      return;
-    }
-
-    savedDates.slice(0, 15).forEach((dateStr) => {
-      const tasks = appState.tasksByDate[dateStr];
-      const stats = calculateDayStats(tasks);
-
-      const item = document.createElement('div');
-      item.className = `history-item ${dateStr === appState.selectedDate ? 'active-history' : ''}`;
-      item.innerHTML = `
+    dates.slice(0, 15).forEach((dStr) => {
+      const s = calcStats(state.tasksByDate[dStr]);
+      const row = document.createElement('div');
+      row.className = 'history-row';
+      row.innerHTML = `
         <div>
-          <div class="history-date-text">${dateStr === todayStr ? 'Today (' + formatShortDate(dateStr) + ')' : formatShortDate(dateStr)}</div>
-          <div class="history-sub-text">${stats.completed}/${stats.total} quests cleared</div>
+          <div style="font-weight:600;font-size:0.84rem;">${dStr === todayStr ? 'Today (' + dStr + ')' : dStr}</div>
+          <div style="font-size:0.72rem;color:var(--text-secondary);">${s.completed}/${s.total} cleared</div>
         </div>
-        <div class="history-percent-badge ${stats.percent === 100 ? 'full-complete' : ''}">
-          ${stats.percent}%
+        <div style="font-family:'Rajdhani',sans-serif;font-weight:700;font-size:1.1rem;color:${s.percent === 100 ? 'var(--green)' : 'var(--crimson)'};">
+          ${s.percent}%
         </div>
       `;
+      row.addEventListener('click', () => {
+        selectDate(dStr);
+        switchMobileTab('view-quests');
+      });
+      list.appendChild(row);
+    });
+  }
 
-      item.addEventListener('click', () => selectDate(dateStr));
-      dom.historyList.appendChild(item);
+  function renderCategories() {
+    const container = $('category-breakdown');
+    const tasks = getTasks(state.selectedDate);
+    const cats = ['Study', 'Fitness', 'Personal', 'Other'];
+    container.innerHTML = tasks.length ? '' : '<p class="helper-text">No tasks logged for this date.</p>';
+
+    cats.forEach((c) => {
+      const sub = tasks.filter((t) => t.category === c);
+      if (!sub.length) return;
+      const done = sub.filter((t) => t.status === 'completed').length;
+      const pct = Math.round((done / sub.length) * 100);
+      const div = document.createElement('div');
+      div.className = 'cat-row';
+      div.innerHTML = `
+        <div class="cat-head"><span>${c}</span><span>${done}/${sub.length} (${pct}%)</span></div>
+        <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
+      `;
+      container.appendChild(div);
     });
   }
 
   // ==========================================================================
-  // 8. Core CRUD, Routine Templates & Reorder
+  // 5. Task Actions (Cloud + Local Cache)
   // ==========================================================================
-  function selectDate(newDateStr) {
-    if (!newDateStr) return;
-    cancelEditMode();
-    appState.selectedDate = newDateStr;
-    const [y, m] = newDateStr.split('-').map(Number);
-    appState.calendarYear = y;
-    appState.calendarMonth = m - 1;
+  function selectDate(dStr) {
+    if (!dStr) return;
+    state.selectedDate = dStr;
+    const [y, m] = dStr.split('-').map(Number);
+    state.calYear = y;
+    state.calMonth = m - 1;
     renderAll();
   }
 
-  function shiftSelectedDate(offsetDays) {
-    const [y, m, d] = appState.selectedDate.split('-').map(Number);
-    selectDate(getLocalDateString(new Date(y, m - 1, d + offsetDays)));
-  }
+  async function createOrUpdateTask({ editId, title, category, task_time, description }) {
+    const dStr = state.selectedDate;
+    const list = getTasks(dStr);
 
-  function handleTaskFormSubmit(e) {
-    e.preventDefault();
-    const title = dom.taskTitle.value.trim();
-    if (!title) return;
-
-    const category = dom.taskCategory.value;
-    const priority = dom.taskPriority.value;
-    const time = dom.taskTime.value;
-    const description = dom.taskDesc.value.trim();
-    const editingId = dom.editTaskId.value;
-
-    const dateStr = appState.selectedDate;
-    if (!appState.tasksByDate[dateStr]) appState.tasksByDate[dateStr] = [];
-    const dayTasks = appState.tasksByDate[dateStr];
-
-    const isDuplicate = dayTasks.some(
-      (t) => t.title.toLowerCase() === title.toLowerCase() && t.id !== editingId
-    );
-    if (isDuplicate) {
-      showToast('Duplicate quest! Already exists on this date.');
-      return;
+    if (list.some((t) => t.title.toLowerCase() === title.toLowerCase() && t.id !== editId)) {
+      showToast('Task already exists on this date!');
+      return false;
     }
 
-    if (editingId) {
-      const target = dayTasks.find((t) => t.id === editingId);
+    if (editId) {
+      const target = list.find((t) => t.id === editId);
       if (target) {
         target.title = title;
         target.category = category;
-        target.priority = priority;
-        target.time = time;
+        target.task_time = task_time || '';
         target.description = description;
-        showToast('Objective updated.');
       }
-      cancelEditMode();
+      saveCache();
+      renderAll();
+
+      if (supabaseClient) {
+        const { error } = await supabaseClient
+          .from('tasks')
+          .update({
+            title,
+            category,
+            task_time: task_time || null,
+            description,
+            updated_at: new Date().toISOString()
+          })
+          .eq('id', editId)
+          .eq('sync_key', state.syncKey);
+        if (error) showToast('Saved locally (cloud sync failed)');
+      }
+      showToast('Quest updated');
     } else {
-      dayTasks.push({
-        id: 'task_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+      const tempId = 'local_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+      if (!state.tasksByDate[dStr]) state.tasksByDate[dStr] = [];
+      state.tasksByDate[dStr].push({
+        id: tempId,
+        task_date: dStr,
         title,
         category,
-        priority,
-        time,
+        task_time: task_time || '',
         description,
-        status: 'pending',
-        createdAt: new Date().toISOString()
+        status: 'pending'
       });
-      dom.taskForm.reset();
-      showToast('Objective added!');
-    }
-
-    playTone('click');
-    saveTasksToStorage();
-    renderAll();
-  }
-
-  function reorderTasks(sourceId, targetId) {
-    const list = getTasksForDate(appState.selectedDate);
-    const fromIdx = list.findIndex((t) => t.id === sourceId);
-    const toIdx = list.findIndex((t) => t.id === targetId);
-    if (fromIdx === -1 || toIdx === -1) return;
-
-    const [moved] = list.splice(fromIdx, 1);
-    list.splice(toIdx, 0, moved);
-    saveTasksToStorage();
-    renderTaskList();
-  }
-
-  function startEditTask(taskId) {
-    const task = getTasksForDate(appState.selectedDate).find((t) => t.id === taskId);
-    if (!task) return;
-
-    dom.editTaskId.value = task.id;
-    dom.taskTitle.value = task.title;
-    dom.taskCategory.value = task.category;
-    dom.taskPriority.value = task.priority || 'medium';
-    dom.taskTime.value = task.time || '';
-    dom.taskDesc.value = task.description || '';
-
-    dom.formHeading.textContent = 'EDIT OBJECTIVE';
-    dom.submitTaskBtn.textContent = 'Save Changes';
-    dom.cancelEditBtn.classList.remove('hidden');
-    dom.taskTitle.focus();
-  }
-
-  function cancelEditMode() {
-    dom.editTaskId.value = '';
-    dom.taskForm.reset();
-    dom.formHeading.innerHTML = `NEW OBJECTIVE <span class="shortcut-hint">(Press '/' to focus)</span>`;
-    dom.submitTaskBtn.textContent = '+ Add Quest';
-    dom.cancelEditBtn.classList.add('hidden');
-  }
-
-  function updateTaskStatus(taskId, newStatus) {
-    const task = getTasksForDate(appState.selectedDate).find((t) => t.id === taskId);
-    if (!task) return;
-
-    task.status = newStatus;
-    if (newStatus === 'completed') playTone('complete');
-    else if (newStatus === 'not_completed') playTone('fail');
-    else playTone('click');
-
-    saveTasksToStorage();
-    renderAll();
-  }
-
-  function deleteTask(taskId) {
-    if (!confirm('Delete this objective permanently?')) return;
-    const dateStr = appState.selectedDate;
-    const dayTasks = getTasksForDate(dateStr);
-    appState.tasksByDate[dateStr] = dayTasks.filter((t) => t.id !== taskId);
-
-    if (appState.tasksByDate[dateStr].length === 0) {
-      delete appState.tasksByDate[dateStr];
-    }
-
-    if (dom.editTaskId.value === taskId) {
-      cancelEditMode();
-    }
-
-    playTone('click');
-    saveTasksToStorage();
-    renderAll();
-    showToast('Objective deleted.');
-  }
-
-  function resetSelectedDayStatuses() {
-    const dayTasks = getTasksForDate(appState.selectedDate);
-    if (dayTasks.length === 0) {
-      showToast('No tasks to reset on this date.');
-      return;
-    }
-    if (!confirm('Reset all tasks on this date back to Pending (⬜)?')) return;
-
-    dayTasks.forEach((task) => {
-      task.status = 'pending';
-    });
-
-    playTone('click');
-    saveTasksToStorage();
-    renderAll();
-    showToast('All task statuses reset to Pending.');
-  }
-
-  function clearSelectedDayTasks() {
-    const dayTasks = getTasksForDate(appState.selectedDate);
-    if (dayTasks.length === 0) {
-      showToast('No tasks to clear on this date.');
-      return;
-    }
-    if (!confirm(`Delete ALL ${dayTasks.length} tasks for ${appState.selectedDate}?`)) return;
-
-    delete appState.tasksByDate[appState.selectedDate];
-    cancelEditMode();
-    playTone('click');
-    saveTasksToStorage();
-    renderAll();
-    showToast('Cleared all tasks for selected date.');
-  }
-
-  function saveCurrentDayAsRoutine() {
-    const dayTasks = getTasksForDate(appState.selectedDate);
-    if (dayTasks.length === 0) {
-      showToast('Add at least one task first to save as a routine.');
-      return;
-    }
-
-    appState.routineTemplate = dayTasks.map((t) => ({
-      title: t.title,
-      category: t.category,
-      priority: t.priority || 'medium',
-      time: t.time || '',
-      description: t.description || ''
-    }));
-
-    saveRoutineToStorage();
-    playTone('complete');
-    showToast(`Saved ${appState.routineTemplate.length} tasks as your Daily Routine!`);
-  }
-
-  function loadRoutineIntoSelectedDate() {
-    if (!Array.isArray(appState.routineTemplate) || appState.routineTemplate.length === 0) {
-      showToast('No routine saved yet. Use "📌 Save as Routine" first.');
-      return;
-    }
-
-    const dateStr = appState.selectedDate;
-    if (!appState.tasksByDate[dateStr]) appState.tasksByDate[dateStr] = [];
-    const dayTasks = appState.tasksByDate[dateStr];
-
-    let addedCount = 0;
-    appState.routineTemplate.forEach((tpl, idx) => {
-      const exists = dayTasks.some((t) => t.title.toLowerCase() === tpl.title.toLowerCase());
-      if (!exists) {
-        dayTasks.push({
-          id: 'task_' + Date.now() + '_' + idx + '_' + Math.random().toString(36).slice(2, 6),
-          title: tpl.title,
-          category: tpl.category,
-          priority: tpl.priority || 'medium',
-          time: tpl.time || '',
-          description: tpl.description || '',
-          status: 'pending',
-          createdAt: new Date().toISOString()
-        });
-        addedCount++;
-      }
-    });
-
-    if (addedCount > 0) {
-      saveTasksToStorage();
+      saveCache();
       renderAll();
-      playTone('complete');
-      showToast(`Loaded ${addedCount} routine quest(s) into ${dateStr}.`);
-    } else {
-      showToast('Routine tasks are already present on this date.');
+
+      if (supabaseClient) {
+        const { data, error } = await supabaseClient
+          .from('tasks')
+          .insert({
+            sync_key: state.syncKey,
+            task_date: dStr,
+            title,
+            category,
+            task_time: task_time || null,
+            description,
+            status: 'pending'
+          })
+          .select()
+          .single();
+
+        if (!error && data) {
+          state.tasksByDate[dStr] = state.tasksByDate[dStr].map((t) =>
+            t.id === tempId ? normalizeRow(data) : t
+          );
+          saveCache();
+          renderAll();
+        } else {
+          showToast('Saved locally (check Supabase table)');
+        }
+      }
+      showToast('Quest added');
+    }
+
+    vibrate(25);
+    playTone('click');
+    return true;
+  }
+
+  async function setStatus(id, status) {
+    const task = getTasks(state.selectedDate).find((t) => t.id === id);
+    if (!task) return;
+
+    task.status = status;
+    saveCache();
+    renderAll();
+    vibrate(status === 'completed' ? 35 : 20);
+    playTone(status === 'completed' ? 'complete' : 'click');
+
+    if (supabaseClient && !id.startsWith('local_')) {
+      const { error } = await supabaseClient
+        .from('tasks')
+        .update({ status, updated_at: new Date().toISOString() })
+        .eq('id', id)
+        .eq('sync_key', state.syncKey);
+      if (error) showToast('Cloud update failed');
     }
   }
 
-  // ==========================================================================
-  // 9. JSON Backup Export & Import
-  // ==========================================================================
-  function exportBackupJSON() {
-    const payload = {
-      app: 'DailyTaskTrackerV2',
-      exportedAt: new Date().toISOString(),
-      tasksByDate: appState.tasksByDate,
-      routineTemplate: appState.routineTemplate
-    };
+  async function deleteTaskById(id) {
+    if (!confirm('Delete this quest?')) return;
+    const dStr = state.selectedDate;
+    state.tasksByDate[dStr] = getTasks(dStr).filter((t) => t.id !== id);
+    if (!state.tasksByDate[dStr].length) delete state.tasksByDate[dStr];
+    saveCache();
+    renderAll();
+    showToast('Deleted');
 
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `daily-tracker-backup-${todayStr}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    playTone('click');
-    showToast('JSON backup exported.');
+    if (supabaseClient && !id.startsWith('local_')) {
+      await supabaseClient.from('tasks').delete().eq('id', id).eq('sync_key', state.syncKey);
+    }
   }
 
-  function importBackupJSON(e) {
-    const file = e.target.files[0];
-    if (!file) return;
+  function openDrawer(editTask = null) {
+    $('drawer-backdrop').classList.remove('hidden');
+    $('task-drawer').classList.remove('hidden');
 
-    const reader = new FileReader();
-    reader.onload = function (event) {
-      try {
-        const parsed = JSON.parse(event.target.result);
-        const importedTasks = parsed.tasksByDate || parsed;
+    if (editTask) {
+      $('drawer-heading').textContent = 'EDIT QUEST';
+      $('edit-task-id').value = editTask.id;
+      $('drawer-title').value = editTask.title;
+      $('drawer-category').value = editTask.category;
+      $('drawer-time').value = editTask.task_time || '';
+      $('drawer-desc').value = editTask.description || '';
+      $('drawer-submit-btn').textContent = 'Update Quest';
+    } else {
+      $('drawer-heading').textContent = 'NEW QUEST';
+      $('edit-task-id').value = '';
+      $('drawer-task-form').reset();
+      $('drawer-submit-btn').textContent = 'Save Quest';
+    }
+    setTimeout(() => $('drawer-title').focus(), 80);
+  }
 
-        if (typeof importedTasks !== 'object' || importedTasks === null || Array.isArray(importedTasks)) {
-          throw new Error('Invalid JSON structure');
-        }
+  function closeDrawer() {
+    $('drawer-backdrop').classList.add('hidden');
+    $('task-drawer').classList.add('hidden');
+  }
 
-        if (!confirm('Import backup and merge tasks for matching dates?')) {
-          dom.importJsonInput.value = '';
-          return;
-        }
+  function switchMobileTab(targetId) {
+    state.activeMobileTab = targetId;
+    document.querySelectorAll('.tab-view').forEach((el) => {
+      el.classList.toggle('mobile-hidden', el.id !== targetId);
+    });
+    document.querySelectorAll('.nav-tab').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.target === targetId);
+    });
+    vibrate(15);
+  }
 
-        Object.keys(importedTasks).forEach((dateKey) => {
-          if (/^\d{4}-\d{2}-\d{2}$/.test(dateKey) && Array.isArray(importedTasks[dateKey])) {
-            appState.tasksByDate[dateKey] = importedTasks[dateKey];
-          }
-        });
-
-        if (Array.isArray(parsed.routineTemplate)) {
-          appState.routineTemplate = parsed.routineTemplate;
-          saveRoutineToStorage();
-        }
-
-        saveTasksToStorage();
-        renderAll();
+  function startFocus(title) {
+    focus.title = title;
+    focus.seconds = 25 * 60;
+    focus.running = true;
+    $('focus-task-name').textContent = title;
+    $('focus-banner').classList.remove('hidden');
+    $('focus-toggle-btn').textContent = 'Pause';
+    clearInterval(focus.timerId);
+    updateClock();
+    focus.timerId = setInterval(() => {
+      if (!focus.running) return;
+      focus.seconds--;
+      updateClock();
+      if (focus.seconds <= 0) {
+        clearInterval(focus.timerId);
+        focus.running = false;
+        vibrate(120);
         playTone('complete');
-        showToast('Backup restored successfully!');
-      } catch (err) {
-        console.error(err);
-        showToast('Invalid JSON backup file.');
-      } finally {
-        dom.importJsonInput.value = '';
+        showToast('Focus Session Complete!');
       }
-    };
-    reader.readAsText(file);
+    }, 1000);
+  }
+
+  function updateClock() {
+    const m = String(Math.floor(focus.seconds / 60)).padStart(2, '0');
+    const s = String(focus.seconds % 60).padStart(2, '0');
+    $('focus-clock').textContent = `${m}:${s}`;
   }
 
   // ==========================================================================
-  // 10. Event Listeners & Initialization
+  // 6. Routine, Bulk Actions & Event Bindings
   // ==========================================================================
+  function saveRoutine() {
+    const list = getTasks(state.selectedDate);
+    if (!list.length) return showToast('Add tasks first!');
+    state.routineTemplate = list.map(({ title, category, task_time, description }) => ({
+      title,
+      category,
+      task_time,
+      description
+    }));
+    localStorage.setItem(ROUTINE_KEY, JSON.stringify(state.routineTemplate));
+    playTone('complete');
+    showToast('Routine saved!');
+  }
+
+  async function loadRoutine() {
+    if (!state.routineTemplate.length) return showToast('Save a routine first!');
+    const dStr = state.selectedDate;
+    const existing = getTasks(dStr);
+    const missing = state.routineTemplate.filter(
+      (tpl) => !existing.some((t) => t.title.toLowerCase() === tpl.title.toLowerCase())
+    );
+    if (!missing.length) return showToast('Routine already loaded');
+
+    for (const tpl of missing) {
+      await createOrUpdateTask({
+        editId: '',
+        title: tpl.title,
+        category: tpl.category,
+        task_time: tpl.task_time || '',
+        description: tpl.description || ''
+      });
+    }
+    showToast(`Loaded ${missing.length} routine quests`);
+  }
+
   function bindEvents() {
-    dom.datePicker.addEventListener('change', (e) => selectDate(e.target.value));
-    dom.prevDayBtn.addEventListener('click', () => shiftSelectedDate(-1));
-    dom.nextDayBtn.addEventListener('click', () => shiftSelectedDate(1));
-    dom.todayBtn.addEventListener('click', () => selectDate(todayStr));
+    const savedTheme = localStorage.getItem(THEME_KEY) || 'dark';
+    document.documentElement.setAttribute('data-theme', savedTheme);
+    $('theme-toggle-btn').textContent = savedTheme === 'dark' ? '☀️' : '🌙';
+    $('sound-toggle-btn').textContent = state.sound ? '🔊' : '🔇';
+    $('sync-key-input').value = state.syncKey;
 
-    dom.soundToggleBtn.addEventListener('click', () => {
-      appState.soundEnabled = !appState.soundEnabled;
-      localStorage.setItem(SOUND_KEY, String(appState.soundEnabled));
-      dom.soundToggleBtn.textContent = appState.soundEnabled ? '🔊' : '🔇';
-      showToast(appState.soundEnabled ? 'Sound effects ON' : 'Sound effects MUTED');
+    $('theme-toggle-btn').addEventListener('click', () => {
+      const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      localStorage.setItem(THEME_KEY, next);
+      $('theme-toggle-btn').textContent = next === 'dark' ? '☀️' : '🌙';
     });
 
-    dom.themeToggleBtn.addEventListener('click', () => {
-      const current = document.documentElement.getAttribute('data-theme');
-      applyTheme(current === 'dark' ? 'light' : 'dark');
+    $('sound-toggle-btn').addEventListener('click', () => {
+      state.sound = !state.sound;
+      localStorage.setItem(SOUND_KEY, String(state.sound));
+      $('sound-toggle-btn').textContent = state.sound ? '🔊' : '🔇';
+      showToast(state.sound ? 'Sound ON' : 'Sound Muted');
     });
 
-    // Focus timer buttons
-    dom.focusStartPauseBtn.addEventListener('click', () => {
-      focusState.isRunning = !focusState.isRunning;
-      dom.focusStartPauseBtn.textContent = focusState.isRunning ? 'Pause' : 'Resume';
+    // Date controls
+    $('date-picker').addEventListener('change', (e) => selectDate(e.target.value));
+    $('prev-day-btn').addEventListener('click', () => {
+      const [y, m, d] = state.selectedDate.split('-').map(Number);
+      selectDate(getLocalDateString(new Date(y, m - 1, d - 1)));
+    });
+    $('next-day-btn').addEventListener('click', () => {
+      const [y, m, d] = state.selectedDate.split('-').map(Number);
+      selectDate(getLocalDateString(new Date(y, m - 1, d + 1)));
+    });
+    $('today-btn').addEventListener('click', () => selectDate(todayStr));
+
+    // Mobile Tabs
+    document.querySelectorAll('.nav-tab').forEach((btn) => {
+      btn.addEventListener('click', () => switchMobileTab(btn.dataset.target));
     });
 
-    dom.focusResetBtn.addEventListener('click', () => {
-      focusState.secondsLeft = 25 * 60;
-      focusState.isRunning = false;
-      dom.focusStartPauseBtn.textContent = 'Start';
-      updateFocusDisplay();
+    // Desktop Add Form
+    $('desktop-task-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const title = $('df-title').value.trim();
+      if (!title) return;
+      const ok = await createOrUpdateTask({
+        editId: '',
+        title,
+        category: $('df-category').value,
+        task_time: $('df-time').value,
+        description: $('df-desc').value.trim()
+      });
+      if (ok) $('desktop-task-form').reset();
     });
 
-    dom.focusCloseBtn.addEventListener('click', closeFocusTimer);
+    // Drawer Add/Edit Form
+    $('open-drawer-btn').addEventListener('click', () => openDrawer());
+    $('close-drawer-btn').addEventListener('click', closeDrawer);
+    $('drawer-backdrop').addEventListener('click', closeDrawer);
 
-    // Routine buttons
-    dom.saveRoutineBtn.addEventListener('click', saveCurrentDayAsRoutine);
-    dom.loadRoutineBtn.addEventListener('click', loadRoutineIntoSelectedDate);
+    $('drawer-task-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const title = $('drawer-title').value.trim();
+      if (!title) return;
+      const ok = await createOrUpdateTask({
+        editId: $('edit-task-id').value,
+        title,
+        category: $('drawer-category').value,
+        task_time: $('drawer-time').value,
+        description: $('drawer-desc').value.trim()
+      });
+      if (ok) closeDrawer();
+    });
 
-    // Task form
-    dom.taskForm.addEventListener('submit', handleTaskFormSubmit);
-    dom.cancelEditBtn.addEventListener('click', cancelEditMode);
-
-    // Task list actions (delegated)
-    dom.taskList.addEventListener('click', (e) => {
-      const btn = e.target.closest('button[data-action]');
+    // Delegated Task Card Buttons
+    $('task-list').addEventListener('click', async (e) => {
+      const btn = e.target.closest('button[data-act]');
       if (!btn) return;
+      const act = btn.dataset.act;
+      const id = btn.dataset.id;
 
-      const action = btn.dataset.action;
-      const taskId = btn.dataset.id;
-
-      if (action === 'status') {
-        updateTaskStatus(taskId, btn.dataset.status);
-      } else if (action === 'edit') {
-        startEditTask(taskId);
-      } else if (action === 'delete') {
-        deleteTask(taskId);
-      } else if (action === 'focus') {
-        const task = getTasksForDate(appState.selectedDate).find((t) => t.id === taskId);
-        if (task) openFocusTimer(task.title);
+      if (act === 'status') {
+        await setStatus(id, btn.dataset.st);
+      } else if (act === 'edit') {
+        const task = getTasks(state.selectedDate).find((t) => t.id === id);
+        if (task) openDrawer(task);
+      } else if (act === 'delete') {
+        await deleteTaskById(id);
+      } else if (act === 'focus') {
+        const task = getTasks(state.selectedDate).find((t) => t.id === id);
+        if (task) startFocus(task.title);
       }
     });
 
-    // Filter tabs & search
-    dom.filterBtns.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        dom.filterBtns.forEach((b) => b.classList.remove('active'));
-        btn.classList.add('active');
-        appState.currentFilter = btn.dataset.filter;
-        renderTaskList();
+    // Filter Chips
+    document.querySelectorAll('.chip[data-filter]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        document.querySelectorAll('.chip[data-filter]').forEach((c) => c.classList.remove('active'));
+        chip.classList.add('active');
+        state.filter = chip.dataset.filter;
+        renderTasks();
       });
     });
 
-    dom.searchInput.addEventListener('input', (e) => {
-      appState.searchQuery = e.target.value.trim();
-      renderTaskList();
+    // Routine & Bulk Controls
+    $('desktop-save-routine').addEventListener('click', saveRoutine);
+    $('mobile-save-routine').addEventListener('click', saveRoutine);
+    $('desktop-load-routine').addEventListener('click', loadRoutine);
+    $('mobile-load-routine').addEventListener('click', loadRoutine);
+
+    $('reset-status-btn').addEventListener('click', async () => {
+      const list = getTasks(state.selectedDate);
+      if (!list.length || !confirm('Reset all tasks on this date to Pending?')) return;
+      list.forEach((t) => (t.status = 'pending'));
+      saveCache();
+      renderAll();
+      if (supabaseClient) {
+        await supabaseClient
+          .from('tasks')
+          .update({ status: 'pending', updated_at: new Date().toISOString() })
+          .eq('sync_key', state.syncKey)
+          .eq('task_date', state.selectedDate);
+      }
+      showToast('Statuses reset');
     });
 
-    // Bulk day buttons
-    dom.resetStatusBtn.addEventListener('click', resetSelectedDayStatuses);
-    dom.clearDayBtn.addEventListener('click', clearSelectedDayTasks);
-
-    // Calendar month nav
-    dom.calPrevMonth.addEventListener('click', () => {
-      appState.calendarMonth--;
-      if (appState.calendarMonth < 0) {
-        appState.calendarMonth = 11;
-        appState.calendarYear--;
+    $('clear-day-btn').addEventListener('click', async () => {
+      const list = getTasks(state.selectedDate);
+      if (!list.length || !confirm('Clear all tasks for this date?')) return;
+      delete state.tasksByDate[state.selectedDate];
+      saveCache();
+      renderAll();
+      if (supabaseClient) {
+        await supabaseClient
+          .from('tasks')
+          .delete()
+          .eq('sync_key', state.syncKey)
+          .eq('task_date', state.selectedDate);
       }
+      showToast('Day cleared');
+    });
+
+    // Sync Key Change & Force Refresh
+    $('save-sync-key-btn').addEventListener('click', async () => {
+      const newKey = $('sync-key-input').value.trim();
+      if (!newKey) return showToast('Enter a valid Sync Key');
+      state.syncKey = newKey;
+      localStorage.setItem(SYNC_KEY_STORAGE, newKey);
+      state.tasksByDate = loadJSON(CACHE_PREFIX + newKey, {});
+      renderAll();
+      await syncFromCloud();
+      subscribeRealtime();
+      showToast(`Sync Key set to "${newKey}"`);
+    });
+
+    $('force-sync-btn').addEventListener('click', async () => {
+      await syncFromCloud();
+      showToast('Cloud synced');
+    });
+
+    // Focus Timer Controls
+    $('focus-toggle-btn').addEventListener('click', () => {
+      focus.running = !focus.running;
+      $('focus-toggle-btn').textContent = focus.running ? 'Pause' : 'Resume';
+    });
+
+    $('focus-reset-btn').addEventListener('click', () => {
+      focus.seconds = 25 * 60;
+      focus.running = false;
+      $('focus-toggle-btn').textContent = 'Start';
+      updateClock();
+    });
+
+    $('focus-close-btn').addEventListener('click', () => {
+      clearInterval(focus.timerId);
+      focus.running = false;
+      $('focus-banner').classList.add('hidden');
+    });
+
+    // Calendar Month Controls
+    $('cal-prev-month').addEventListener('click', () => {
+      state.calMonth--;
+      if (state.calMonth < 0) { state.calMonth = 11; state.calYear--; }
       renderCalendar();
     });
 
-    dom.calNextMonth.addEventListener('click', () => {
-      appState.calendarMonth++;
-      if (appState.calendarMonth > 11) {
-        appState.calendarMonth = 0;
-        appState.calendarYear++;
-      }
+    $('cal-next-month').addEventListener('click', () => {
+      state.calMonth++;
+      if (state.calMonth > 11) { state.calMonth = 0; state.calYear++; }
       renderCalendar();
     });
 
-    // Backup export & import
-    dom.exportJsonBtn.addEventListener('click', exportBackupJSON);
-    dom.importJsonInput.addEventListener('change', importBackupJSON);
+    // JSON Backup Export & Import
+    $('export-json-btn').addEventListener('click', () => {
+      const blob = new Blob(
+        [JSON.stringify({ tasksByDate: state.tasksByDate, routineTemplate: state.routineTemplate }, null, 2)],
+        { type: 'application/json' }
+      );
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `musashi-tracker-${todayStr}.json`;
+      a.click();
+      showToast('Backup downloaded');
+    });
 
-    // Keyboard shortcuts ('/' focuses task input, 'Escape' cancels edit)
+    $('import-json-input').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = async (ev) => {
+        try {
+          const data = JSON.parse(ev.target.result);
+          const tasksMap = data.tasksByDate || data;
+          const rowsToInsert = [];
+
+          Object.keys(tasksMap).forEach((dKey) => {
+            if (/^\d{4}-\d{2}-\d{2}$/.test(dKey) && Array.isArray(tasksMap[dKey])) {
+              if (!state.tasksByDate[dKey]) state.tasksByDate[dKey] = [];
+              tasksMap[dKey].forEach((t) => {
+                if (t && t.title && !state.tasksByDate[dKey].some((ex) => ex.title.toLowerCase() === t.title.toLowerCase())) {
+                  const status = ['pending', 'completed', 'failed'].includes(t.status) ? t.status : 'pending';
+                  const time = t.task_time || t.time || '';
+                  state.tasksByDate[dKey].push({
+                    id: 'local_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+                    task_date: dKey,
+                    title: t.title,
+                    description: t.description || '',
+                    category: t.category || 'Other',
+                    status,
+                    task_time: time
+                  });
+                  rowsToInsert.push({
+                    sync_key: state.syncKey,
+                    task_date: dKey,
+                    title: t.title,
+                    description: t.description || '',
+                    category: t.category || 'Other',
+                    status,
+                    task_time: time || null
+                  });
+                }
+              });
+            }
+          });
+
+          if (Array.isArray(data.routineTemplate)) {
+            state.routineTemplate = data.routineTemplate;
+            localStorage.setItem(ROUTINE_KEY, JSON.stringify(state.routineTemplate));
+          }
+
+          saveCache();
+          renderAll();
+
+          if (supabaseClient && rowsToInsert.length) {
+            await supabaseClient.from('tasks').insert(rowsToInsert);
+            await syncFromCloud();
+          }
+          showToast('Backup imported!');
+        } catch {
+          showToast('Invalid JSON file');
+        } finally {
+          $('import-json-input').value = '';
+        }
+      };
+      reader.readAsText(file);
+    });
+
+    // Keyboard shortcut '/' on desktop
     document.addEventListener('keydown', (e) => {
       const tag = document.activeElement.tagName;
       if (e.key === '/' && tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
         e.preventDefault();
-        dom.taskTitle.focus();
-      } else if (e.key === 'Escape' && !dom.cancelEditBtn.classList.contains('hidden')) {
-        cancelEditMode();
+        $('df-title').focus();
+      } else if (e.key === 'Escape') {
+        closeDrawer();
       }
     });
   }
 
-  function init() {
-    initThemeAndSound();
-    dom.quoteEl.textContent = MOTIVATIONAL_QUOTES[Math.floor(Math.random() * MOTIVATIONAL_QUOTES.length)];
+  async function init() {
+    $('motivational-quote').textContent = QUOTES[Math.floor(Math.random() * QUOTES.length)];
     bindEvents();
+    switchMobileTab('view-quests');
     renderAll();
+    await syncFromCloud();
+    subscribeRealtime();
   }
 
   init();
